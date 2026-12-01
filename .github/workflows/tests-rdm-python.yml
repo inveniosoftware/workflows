@@ -1,0 +1,72 @@
+# SPDX-FileCopyrightText: 2024 CERN.
+# SPDX-FileCopyrightText: 2025-2026 Graz University of Technology.
+# SPDX-FileCopyrightText: 2025-2026 Northwestern University.
+# SPDX-License-Identifier: MIT
+
+name: CI tests for RDM-specific modules
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        description: "Python versions"
+        type: string
+        # NOTE: There is no "array" type, so we use "string" and parse it in the matrix
+        # The minimum Python versions are different than the Invenio-ecosystem CI tests
+        # per https://github.com/inveniosoftware/rfcs/blob/master/rfcs/rdm-0109-python-versions.md
+        default: '["3.14", "3.15"]'
+      extras:
+        description: "Extra dependencies"
+        type: string
+        default: 'tests'
+      db-service:
+        description: "DB service"
+        type: string
+        default: '["postgresql14"]'
+      search-service:
+        description: "Search service"
+        type: string
+        default: '["opensearch2"]'
+
+jobs:
+  Tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ${{ fromJson(inputs.python-version) }}
+        db-service: ${{ fromJson(inputs.db-service) }}
+        search-service: ${{ fromJson(inputs.search-service) }}
+
+    env:
+      DB: ${{ matrix.db-service }}
+      SEARCH: ${{ matrix.search-service }}
+      EXTRAS: ${{ inputs.extras }}${{ matrix.search-service && ',' || '' }}${{ matrix.search-service }}
+      UV_SYSTEM_PYTHON: 1  # Force uv to install dependencies in the system-managed Python
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          enable-cache: true
+
+      - name: Pre-install
+        uses: ./.github/actions/pre-install
+        if: ${{ hashFiles('.github/actions/pre-install/action.yml') != '' }}
+
+      - name: Install dependencies
+        run: |
+          uv pip install ".[$EXTRAS]"
+          uv pip list
+          docker version
+
+      - name: Run tests
+        run: ./run-tests.sh
